@@ -92,13 +92,7 @@ export async function fetchGroupTweets(
   group: KolGroup,
   config: GroupRotationConfig
 ): Promise<DomainTweet[]> {
-  const apiKey = process.env.TWITTER_API_IO_KEY;
-
-  if (!apiKey) {
-    throw new Error('缺少环境变量 TWITTER_API_IO_KEY');
-  }
-
-  const client = new TwitterApiClient({ apiKey });
+  const client = TwitterApiClient.fromEnv(process.env);
 
   console.log(`📡 抓取分组 [${group.groupId}]: ${group.name}`);
   console.log(`👥 KOL 列表: ${group.accounts.join(', ')}`);
@@ -220,13 +214,7 @@ export async function runWithRotation(presetId: string = 'ai'): Promise<{
  * 抓取推文数据
  */
 export async function fetchTweets(config: DomainConfig): Promise<DomainTweet[]> {
-  const apiKey = process.env.TWITTER_API_IO_KEY;
-
-  if (!apiKey) {
-    throw new Error('缺少环境变量 TWITTER_API_IO_KEY');
-  }
-
-  const client = new TwitterApiClient({ apiKey });
+  const client = TwitterApiClient.fromEnv(process.env);
   const allTweets: DomainTweet[] = [];
   const seenIds = new Set<string>();
 

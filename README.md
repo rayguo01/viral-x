@@ -87,7 +87,10 @@ TWITTER_CLIENT_SECRET=your-client-secret
 TWITTER_CALLBACK_URL=https://your-domain.com/api/twitter/callback
 
 # Twitter API（热点抓取）
-TWITTER_API_IO_KEY=your-api-key
+# 领域趋势搜索和 KOL 动态。TwitterAPI.io 已停服 (410)，新密钥仅用于付费读取
+BLIPBIRD_API_KEY=
+# 旧版配置，密钥不会转发给新服务
+TWITTER_API_IO_KEY=
 
 # AI 配图（可选）
 GEMINI_API_KEY=your-gemini-key

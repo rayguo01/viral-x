@@ -1,19 +1,29 @@
 /**
- * Twitter API Client for twitterapi.io
+ * Domain Trends X reader
  */
 import fetch from 'node-fetch';
 import { DomainTweet, RawTweet, SearchResponse } from './types';
 
 interface TwitterApiConfig {
   apiKey: string;
+  provider?: 'blipbird' | 'twitterapi-io';
 }
 
 export class TwitterApiClient {
   private apiKey: string;
   private baseUrl = 'https://api.twitterapi.io';
 
-  constructor(config: TwitterApiConfig) {
+  constructor(config: TwitterApiConfig, private readonly request: (url: string, init: import("node-fetch").RequestInit) => ReturnType<typeof fetch> = fetch) {
     this.apiKey = config.apiKey;
+    if (config.provider === 'blipbird') this.baseUrl = 'https://api.blipbird.com';
+  }
+
+  static fromEnv(env: Record<string, string | undefined>, request: (url: string, init: import("node-fetch").RequestInit) => ReturnType<typeof fetch> = fetch) {
+    const key = env.BLIPBIRD_API_KEY?.trim();
+    if (key) return new TwitterApiClient({ apiKey: key, provider: 'blipbird' }, request);
+    const legacy = env.TWITTER_API_IO_KEY?.trim();
+    if (!legacy) throw new Error('领域趋势搜索需要配置 BLIPBIRD_API_KEY');
+    return new TwitterApiClient({ apiKey: legacy }, request);
   }
 
   /**
@@ -21,6 +31,7 @@ export class TwitterApiClient {
    */
   async search(query: string, count: number = 100, kolAccounts: string[] = []): Promise<DomainTweet[]> {
     const tweets: DomainTweet[] = [];
+    const seen = new Set<string>();
     let cursor = '';
 
     console.log(`[TwitterAPI] 搜索: ${query.substring(0, 50)}...`);
@@ -36,19 +47,25 @@ export class TwitterApiClient {
         params.append('cursor', cursor);
       }
 
-      const response = await fetch(`${this.baseUrl}/twitter/tweet/advanced_search?${params.toString()}`, {
+      const response = await this.request(`${this.baseUrl}/twitter/tweet/advanced_search?${params.toString()}`, {
         method: 'GET',
+        redirect: 'error',
         headers: {
           'X-API-Key': this.apiKey
         }
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`API error: ${response.status} - ${errorText}`);
+        if (response.status === 410 && this.baseUrl === 'https://api.twitterapi.io') {
+          throw new Error('TwitterAPI.io 已停服 (410)，请设置 BLIPBIRD_API_KEY');
+        }
+        throw new Error(`API error: ${response.status}`);
       }
 
-      const data = await response.json() as SearchResponse;
+      const data = await response.json() as SearchResponse & { status?: string; error?: unknown };
+      if (data.error || data.status === 'error' || data.status === 'failed' || !Array.isArray(data.tweets)) {
+        throw new Error('X 搜索失败，请检查密钥和配额');
+      }
 
       if (!data.tweets || data.tweets.length === 0) {
         console.log(`[TwitterAPI] 没有更多结果`);
@@ -63,8 +80,9 @@ export class TwitterApiClient {
 
       console.log(`[TwitterAPI] 已获取 ${tweets.length}/${count} 条推文`);
 
-      if (!data.has_next_page) break;
+      if (tweets.length >= count || !data.has_next_page || !data.next_cursor || seen.has(data.next_cursor)) break;
       cursor = data.next_cursor;
+      seen.add(cursor);
 
       // 短暂延迟避免请求过快
       await this.delay(500);
@@ -84,8 +102,9 @@ export class TwitterApiClient {
         userName: username
       });
 
-      const response = await fetch(`${this.baseUrl}/twitter/user/last_tweets?${params.toString()}`, {
+      const response = await this.request(`${this.baseUrl}/twitter/user/last_tweets?${params.toString()}`, {
         method: 'GET',
+        redirect: 'error',
         headers: {
           'X-API-Key': this.apiKey
         }
@@ -99,7 +118,7 @@ export class TwitterApiClient {
       const data = await response.json() as { data?: { tweets?: RawTweet[] }; tweets?: RawTweet[] };
       // API 返回格式: { data: { tweets: [...] } } 或 { tweets: [...] }
       const rawTweets = data.data?.tweets || data.tweets || [];
-      const tweets = rawTweets.map((t: RawTweet) =>
+      const tweets = rawTweets.slice(0, count).map((t: RawTweet) =>
         this.transformTweet(t, 'kol', [username])
       );
 
